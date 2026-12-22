@@ -15,7 +15,7 @@ function _webform_defaults_matrix() {
     'pid' => 0,
     'weight' => 0,
     'value' => '',
-    'mandatory' => 0,
+    'required' => 0,
     'extra' => array(
       'matrix_col' => '1',
       'matrix_row' => '1',
@@ -332,7 +332,6 @@ function _webform_matrix_component_get_column_form($form, $form_state, $componen
             ),
           ),
         );
-        backdrop_set_message(var_export($form['extra']['element'][$element_id]['hide_title']["#states"]["visible"], TRUE));
         break;
 
       case 'label':
@@ -476,10 +475,10 @@ function theme_webform_date_matrix($variables) {
     $class[] = 'webform-datepicker';
     $calendar_class = array('webform-calendar');
     if ($element['#start_date']) {
-      $calendar_class[] = 'webform-calendar-start-' . $element['#start_date'];
+      $calendar_class[] = 'webform-calendar-start-' . check_plain($element['#start_date']);
     }
     if ($element['#end_date']) {
-      $calendar_class[] = 'webform-calendar-end-' . $element['#end_date'];
+      $calendar_class[] = 'webform-calendar-end-' . check_plain($element['#end_date']);
     }
     // TODO This variable was probably removed in Backdrop without replacement.
     $calendar_class[] = 'webform-calendar-day-' . variable_get('date_first_day', 0);
@@ -592,7 +591,7 @@ function _webform_matrix_component_edit_date($element, $form_state) {
 function _webform_display_matrix($component, $value, $format = 'html') {
 
   $headers = array();
-  $value_array = isset($value[0]) ? unserialize($value[0]) : '';
+  $value_array = isset($value[0]) ? unserialize($value[0], array('allowed_classes' => FALSE)) : '';
   if (empty($value_array)) {
     return array();
   }
@@ -678,7 +677,7 @@ function _webform_table_matrix($component, $value) {
 
     $sub_elements = $component['extra']['element'];
 
-    $value_array = unserialize($value[0]);
+    $value_array = unserialize($value[0], array('allowed_classes' => FALSE));
 
     if (empty($value_array)) {
       return array();
@@ -741,7 +740,7 @@ function _webform_csv_data_matrix($component, $export_options, $value) {
  * Unseriaze matrix components values.
  */
 function _webform_matrix_component_array($value) {
-  return ($value != '') ? unserialize($value) : "";
+  return ($value != '') ? unserialize($value, array('allowed_classes' => FALSE)) : "";
 }
 
 /**
@@ -813,8 +812,8 @@ function _webform_display_array($sub_elements, $value_array, &$headers = array()
           if (is_array($value_row[$col])) {
             $select_values_options = array();
             foreach ($value_row[$col] as $select_values) {
-              if (array_key_exists($select_values, $option_array)) {
-                $select_values_options[] = $option_array[$select_values];
+              if (is_scalar($select_values) && array_key_exists($select_values, $option_array)) {
+                $select_values_options[] = webform_filter_xss($option_array[$select_values]);
               }
             }
             if (!empty($select_values_options)) {
@@ -827,10 +826,12 @@ function _webform_display_array($sub_elements, $value_array, &$headers = array()
           else {
             // Previous functionality.
             if (array_key_exists($value_row[$col], $option_array)) {
-              $display_array[$key][$col] = $option_array[$value_row[$col]];
+              $display_array[$key][$col] = webform_filter_xss($option_array[$value_row[$col]]);
             }
             else {
-              $display_array[$key][$col] = $value_row[$col];
+              // Drafts are saved without option validation, so this value is
+              // untrusted user input.
+              $display_array[$key][$col] = check_plain($value_row[$col]);
             }
           }
         }
@@ -853,7 +854,7 @@ function _webform_display_array($sub_elements, $value_array, &$headers = array()
     }
     elseif ($sub_element['type'] == 'label') {
       foreach ($value_array as $key => $value_row) {
-        $display_array[$key][$col] = $sub_element['label_name'][$key];
+        $display_array[$key][$col] = isset($sub_element['label_name'][$key]) ? webform_filter_xss($sub_element['label_name'][$key]) : '';
       }
     }
     elseif ($sub_element['type'] == 'textarea') {

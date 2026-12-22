@@ -10,6 +10,11 @@ module_load_include('inc', 'webform_matrix_component', '/components/matrix');
 module_load_include('inc', 'webform', '/includes/webform.components');
 
 /**
+ * The most rows a matrix can grow to with the "Add a row" button.
+ */
+define('WEBFORM_MATRIX_COMPONENT_MAX_ADDED_ROWS', 100);
+
+/**
  * Implements _webform_theme_component().
  */
 function webform_matrix_component_theme() {
@@ -74,7 +79,8 @@ function webform_matrix_component_form_webform_component_edit_form_alter(&$form,
  * Implements hook_form_formid_alter().
  */
 function webform_matrix_component_form_webform_admin_settings_alter(&$form, &$form_state, $formid) {
-  // Admin settings for webform_matrix_component
+  $config = config('webform_matrix_component.settings');
+
   // Admin settings for webform_matrix_component
   // Can define rows/cols for matrix components
   // Default rows-10,cols-10.
@@ -88,14 +94,14 @@ function webform_matrix_component_form_webform_admin_settings_alter(&$form, &$fo
     '#type' => 'textfield',
     '#title' => t('Matrix Rows'),
     '#description' => t('Enter the max rows in matrix component'),
-    '#default_value' => variable_get('webform_matrix_component_webform_matrix_rows', 20),
+    '#default_value' => $config->get('webform_matrix_component_webform_matrix_rows'),
     '#element_validate' => array('_webform_matrix_component_validate_number'),
   );
   $form['matrix_fieldset']['webform_matrix_component_webform_matrix_cols'] = array(
     '#type' => 'textfield',
     '#title' => t('Matrix Cols'),
     '#description' => t('Enter the max cols in matrix component'),
-    '#default_value' => variable_get('webform_matrix_component_webform_matrix_cols', 10),
+    '#default_value' => $config->get('webform_matrix_component_webform_matrix_cols'),
     '#element_validate' => array('_webform_matrix_component_validate_number'),
   );
   $form['matrix_fieldset']['webform_matrix_component_webform_matrix_title_required'] = array(
@@ -103,8 +109,27 @@ function webform_matrix_component_form_webform_admin_settings_alter(&$form, &$fo
     '#title' => t('Is Matrix Title Required'),
     '#return_value' => 1,
     '#description' => t('Make Matrix title required or not'),
-    '#default_value' => variable_get('webform_matrix_component_webform_matrix_title_required', 1),
+    '#default_value' => $config->get('webform_matrix_component_webform_matrix_title_required'),
   );
+
+  // Run before webform_admin_settings_submit(), which would otherwise save
+  // these values to webform.settings.
+  array_unshift($form['#submit'], 'webform_matrix_component_admin_settings_submit');
+}
+
+/**
+ * Submit handler: saves the matrix settings to this module's own config.
+ */
+function webform_matrix_component_admin_settings_submit($form, &$form_state) {
+  $config = config('webform_matrix_component.settings');
+  $prefix = 'webform_matrix_component_webform_matrix_';
+  foreach (array('rows', 'cols') as $name) {
+    $config->set($prefix . $name, max(1, (int) $form_state['values'][$prefix . $name]));
+    unset($form_state['values'][$prefix . $name]);
+  }
+  $config->set($prefix . 'title_required', (int) $form_state['values'][$prefix . 'title_required']);
+  unset($form_state['values'][$prefix . 'title_required']);
+  $config->save();
 }
 
 /**
@@ -145,7 +170,7 @@ function webform_matrix_component_form_alter(&$form, &$form_state, $form_id) {
           $editvalue = NULL;
 
           if (!empty($value[0])) {
-            $editvalue = unserialize($value[0]);
+            $editvalue = unserialize($value[0], array('allowed_classes' => FALSE));
             foreach (array_keys($editvalue) as $key) {
               $empty = TRUE;
               for ($i = 1; $i <= $component['extra']['matrix_col']; $i++) {
@@ -189,7 +214,7 @@ function webform_matrix_component_form_alter(&$form, &$form_state, $form_id) {
                 $required = FALSE;
                 if ($prow == 1) {
                   // If component is mandatory.
-                  $required = $component['mandatory'] ? TRUE : FALSE;
+                  $required = !empty($component['required']);
 
                   if (!$required) {
                     // If particular element is manadatory.
@@ -198,7 +223,7 @@ function webform_matrix_component_form_alter(&$form, &$form_state, $form_id) {
                 }
 
                 $htitle = $title;
-                if ($component['mandatory'] || $elevalue['mandatory']) {
+                if (!empty($component['required']) || $elevalue['mandatory']) {
                   $htitle .= theme_form_required_marker($title);
                 }
                 $headers[] = $htitle;
@@ -508,7 +533,7 @@ function theme_webform_matrix_table($variables) {
 
   if ($is_remove_line) {
     // $headers[] = 'Remove action';
-    $headers[] = isset($component['extra']['remove_row_header_text']) ? t($component['extra']['remove_row_header_text']) : t('Remove action');
+    $headers[] = isset($component['extra']['remove_row_header_text']) ? webform_filter_xss(t($component['extra']['remove_row_header_text'])) : t('Remove action');
   }
   $rows[] = array(array(
     'data' => drupal_render($element['add_row']),
@@ -552,7 +577,12 @@ function _webform_matrix_component_get_add_row_submit($form, &$form_state) {
   // The matrix is the previous to last element on the #parents array:
   end($form_state['triggering_element']['#parents']);
   $form_key = prev($form_state['triggering_element']['#parents']);
-  $form_state[$form_key]['temp_matrix_rows']++;
+  if ($form_state[$form_key]['temp_matrix_rows'] < WEBFORM_MATRIX_COMPONENT_MAX_ADDED_ROWS) {
+    $form_state[$form_key]['temp_matrix_rows']++;
+  }
+  else {
+    backdrop_set_message(t('No more rows can be added.'), 'warning');
+  }
   $form_state['rebuild'] = TRUE;
 }
 
